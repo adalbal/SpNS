@@ -5,7 +5,8 @@
 #include <cmath>
 #include <cstring> //memcpy
 #include <fstream> //to read input file
-#include<functional> //function
+#include <functional> //functional
+#include <filesystem>
 
 #include "fftw3-mpi.h"
 
@@ -26,7 +27,7 @@ class HIT {
 			const REAL& Lx_factor_, const REAL& Ly_factor_, const REAL& Lz_factor_,
 			const REAL& omega_x_, const REAL& omega_y_, const REAL& omega_z_,
 			const char *ASCII_Input_Filename_, const char *Binary_Input_Filename_, const ptrdiff_t& Nx_file_, const ptrdiff_t& Ny_file_, const ptrdiff_t& Nz_file_,
-			const bool& isReLambda_, const bool& isInitialFieldFromBinaryFile_, const bool& isInitialFieldFromASCIIFile_, const bool& isNotCubic_, const bool& isRotating_, const bool& isLES_, const bool& isComplexConjugateCorrected_, const bool& isSelfAdaptive_):
+			const bool& isReLambda_, const bool& isInitialFieldFromBinaryFile_, const bool& isInitialFieldFromASCIIFile_, const bool& isRotating_, const bool& isLES_, const bool& isComplexConjugateCorrected_, const bool& isSelfAdaptive_):
 			fftw(Mx_,My_,Mz_), //Class to compute FFT and IFFT
 			Nx(Nx_), //Number of dealiased modes to be calculated
 			Ny(Ny_),
@@ -64,7 +65,6 @@ class HIT {
 			isReLambda(isReLambda_), //if true, then nu_ is undefined and setnu() needs to be called (in MAIN.cpp)
 			isInitialFieldFromBinaryFile(isInitialFieldFromBinaryFile_),
 			isInitialFieldFromASCIIFile(isInitialFieldFromASCIIFile_),
-			isNotCubic(isNotCubic_),
 			isRotating(isRotating_),
 			isLES(isLES_),
 			isComplexConjugateCorrected(isComplexConjugateCorrected_),
@@ -167,6 +167,7 @@ class HIT {
 		void Recalculate_Invariants_Distribution(const char* filename[5] = NULL);
 		// I/O functions (implemented in HIT_LES_IO.cpp)
 		void DealiasedComplex3DimField_to_BinaryFile(COMPLEX const * const field_x, COMPLEX const * const field_y, COMPLEX const * const field_z, char const * const filename) const;
+		void BinaryFile_to_DealiasedComplex3DimField(COMPLEX const * const field_x, COMPLEX const * const field_y, COMPLEX const * const field_z, char const * const filename);
 		void Real3DimField_to_BinaryFile(REAL const * const field_x, REAL const * const field_y, REAL const * const field_z, char const * const filename) const;
         void BinaryFile_to_Real3DimField (REAL * const field_x, REAL * const field_y, REAL * const field_z);
         void ASCIIFile_to_Real3DimField (REAL * const field_x, REAL * const field_y, REAL * const field_z);
@@ -187,6 +188,7 @@ class HIT {
 		inline const REAL& getReLambda() const;
 		inline const REAL& getAt() const;
 		inline const REAL& gettime() const;
+        inline void settime(const REAL& _time);
 		inline const REAL& getOk_Tot() const;
 		inline const REAL& getEk_Tot() const;
 		inline const REAL& getEk_init() const;
@@ -194,6 +196,8 @@ class HIT {
 		inline const REAL& getEnstrophy_init_file() const; //Actual dissipation: epsilon = nu*Enstrophy
 		inline const REAL& getEk(ptrdiff_t K) const;
 
+        void SaveInst(const char* save_path) const;
+        void LoadInst(const char* save_path);
 	private:
 		FFT_package fftw;
 		const ptrdiff_t Nx, Ny, Nz, Nx_2, Ny_2, Nz_2, Mx, My, Mz, Mx_2, Mz_2, last_rad, last_rad_max;
@@ -205,7 +209,7 @@ class HIT {
 		const REAL omega_x, omega_y, omega_z;
 		const char *ASCII_Input_Filename, *Binary_Input_Filename;
 		const ptrdiff_t Nx_file, Ny_file, Nz_file;
-		const bool isReLambda,isInitialFieldFromBinaryFile,isInitialFieldFromASCIIFile,isNotCubic,isRotating,isLES,isComplexConjugateCorrected,isSelfAdaptive;
+		const bool isReLambda,isInitialFieldFromBinaryFile,isInitialFieldFromASCIIFile,isRotating,isLES,isComplexConjugateCorrected,isSelfAdaptive;
 		REAL time;
 		REAL MaxVel, At; //Any timestep
 		//Reduction target for the timestep routines' LOOP_REAL_REDUCE(max:...): must be
@@ -285,6 +289,7 @@ void HIT::setnu(const REAL& nu_) { nu=nu_;};
 const REAL& HIT::getReLambda() const { return ReLambda;};
 const REAL& HIT::getAt() const { return At;};
 const REAL& HIT::gettime() const { return time;};
+void HIT::settime(const REAL& _time) {time = _time;};
 const REAL& HIT::getOk_Tot() const { return Ok_Tot;};
 const REAL& HIT::getEk_Tot() const { return Ek_Tot;};
 const REAL& HIT::getEk_init() const { return Ek_init;};

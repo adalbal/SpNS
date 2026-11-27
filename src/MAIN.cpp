@@ -20,6 +20,15 @@ using namespace std;
 // Input functions
 //=====================================================================================================================
 void Read_Ek_Input_File (const int& Last_K, REAL* Ek_input, const char* EkFilename);
+void ExportParameters(const char* filename, CParamInitManager * const PM,
+        bool isReLambda, bool isReLambda_iter, bool isInitialFieldFromBinaryFile,
+        bool isInitialFieldFromASCIIFile, bool isForcedEk, bool isNullifyMissingEk,
+        bool isRotating, bool isLES, bool isSelfAdaptive, bool isComplexConjugateCorrected,
+        bool isOpenMP,	bool isVelPhysOut, bool isVelPhysOut_iter, bool isVelFourOut,
+        bool isVelFourOut_iter, bool isEkOut, bool isEkOut_iter, bool isVelGradInvkOut,
+        bool isVelGradInvkOut_iter, bool isSaving, bool isNotCubic, int OMP_Threads, int lcm_Lxyz,
+        double time, int iter
+ );
 
 //=====================================================================================================================
 // main program
@@ -58,16 +67,24 @@ int main (int argc, char **argv){
 	double Final_Forced_Time;
 	//Extra constants
 	REAL Lx_factor, Ly_factor, Lz_factor; //Length factors
+    int lcm_Lxyz;
 	double omega_x, omega_y, omega_z; //Angular rotation velocity of the system
 	double C_Smag; //Smagorinsky model constant
 	double C_At; //Timestep scaling factor
 	int SelfAdaptiveTimestep; //Temporal scheme (1:self-adaptive / elsewhere:CFL+Adams-Bashforth)
 	int ComplexConjugateCorrection; //Correction/Omission of complex conjugates at plane k3=0 (z=0)
 	int OMP_Threads; //Number of OpenMP threads assigned to each MPI-process
+    //Saving Parameters
+    char SaveInstFolderBasename[256];
+    int SaveInst_Freq;
+    //Restarting Parameters
+    char RestartFolder[256];
+    double start_time;
+    int start_iter;
 	// -----------------------------------------------------------
 	// Derived parameters ----------------------------------------
-	bool isReLambda, isReLambda_iter, isInitialFieldFromBinaryFile, isInitialFieldFromASCIIFile, isForcedEk, isNullifyMissingEk, isNotCubic, isRotating, isLES, isSelfAdaptive, isComplexConjugateCorrected, isOpenMP;
-	bool isVelPhysOut, isVelPhysOut_iter, isVelFourOut, isVelFourOut_iter, isEkOut, isEkOut_iter, isVelGradInvkOut, isVelGradInvkOut_iter;
+	bool isReLambda, isReLambda_iter, isInitialFieldFromBinaryFile, isInitialFieldFromASCIIFile, isForcedEk, isNullifyMissingEk, isRotating, isLES, isSelfAdaptive, isComplexConjugateCorrected, isOpenMP;
+	bool isVelPhysOut, isVelPhysOut_iter, isVelFourOut, isVelFourOut_iter, isEkOut, isEkOut_iter, isVelGradInvkOut, isVelGradInvkOut_iter, isSaving, isNotCubic, isRestarting;
 	int Mx, My, Mz; //De-aliasing mesh size = 3*(N/2) != (3*N)/2 !!!!
 	// -----------------------------------------------------------
 	// Output parameters -----------------------------------------
@@ -101,6 +118,7 @@ int main (int argc, char **argv){
 		CParamInitManager PM;
 		FileBuffer FB(fparam, IO_CRASH);
 		PM.RequestParameter(OMP_Threads,"OMP_Threads",TYPE_INT,IO_DONTCRASH,GT,0); //Number of OMP threads assigned to each MPI process
+		PM.RequestParameter(RestartFolder,"Restarting_Folder",TYPE_WORD,IO_DONTCRASH); //Check for restarting
 		PM.ReadParamsFromBuffer(FB);
 
 		if (PM["OMP_Threads"].GetIsSet() && (OMP_Threads > 1)) {
@@ -108,15 +126,20 @@ int main (int argc, char **argv){
 		} else {
 			isOpenMP = false;
 		}
-	}
+		isRestarting =  PM["Restarting_Folder"].GetIsSet();
+    }
 
 	//Beginning of parallelization
 	init_parallel(isOpenMP, OMP_Threads, &argc, &argv);
 	const int myrank = MyID();
 	const int numprocs = NumProc();
+	CParamInitManager PM;
 	{ //Parameter read from file "parameters" and initialization of derived variables
-		char fparam[128];
-		if(argc>1) sprintf(fparam, "%s", argv[1]);
+		char fparam[256];
+        if(isRestarting){
+            sprintf(fparam, "%s/parameters", RestartFolder);
+        }
+        else if(argc>1) sprintf(fparam, "%s", argv[1]);
 		else sprintf(fparam, "%s","./parameters");
 
 		FILE *File; //All-purpose file descriptor
@@ -124,7 +147,6 @@ int main (int argc, char **argv){
 		if(File==NULL){ crash("Parameters file is missing!!! Include \"%s\", please\n", fparam); return 0;}
 		fclose(File);
 
-		CParamInitManager PM;
 		FileBuffer FB(fparam, IO_CRASH);
 
 		PM.RequestParameter(Nx,"Nx",TYPE_INT,IO_CRASH,GT,0);
@@ -168,6 +190,12 @@ int main (int argc, char **argv){
 		PM.RequestParameter(C_At,"C_At",TYPE_DOUBLE,IO_DONTCRASH,GT,0.0);
 		PM.RequestParameter(SelfAdaptiveTimestep,"SelfAdaptiveTimestep",TYPE_INT,IO_DONTCRASH); //(1=true/elsewhere=false)
 		PM.RequestParameter(ComplexConjugateCorrection,"ComplexConjugateCorrection",TYPE_INT,IO_DONTCRASH); //(1=true/elsewhere=false)
+
+		PM.RequestParameter(SaveInstFolderBasename,"Save_Path",TYPE_WORD,IO_DONTCRASH);
+		PM.RequestParameter(SaveInst_Freq,"Save_Iterations",TYPE_INT,IO_DONTCRASH,GT,0);
+
+		PM.RequestParameter(start_time,"Start_time",TYPE_DOUBLE,IO_DONTCRASH,GT,0.0);
+		PM.RequestParameter(start_iter,"Start_iter",TYPE_INT,IO_DONTCRASH,GT,0);
 
 		PM.ReadParamsFromBuffer(FB);
 
@@ -221,7 +249,7 @@ int main (int argc, char **argv){
 			Ly_factor = ((PM["Ly"].GetIsSet()) ? Ly_factor : 1);
 			Lz_factor = ((PM["Lz"].GetIsSet()) ? Lz_factor : 1);
 
-			int lcm_Lxyz = lcm(Lx_factor, lcm(Ly_factor, Lz_factor)); //Least common multiple of Lx, Ly and Lz
+			lcm_Lxyz = lcm(Lx_factor, lcm(Ly_factor, Lz_factor)); //Least common multiple of Lx, Ly and Lz
 			// The following change is made on the length factors: Let's assume that (Lx,Ly,Lz) = (L,3L,12L),
 			// then we assume that new length is L'=12L (the biggest factor). Thus, (Lx,Ly,Lz) = (L'/12,L'/4,L').
 			// This allows us to implement different length factors by setting to zero all coefficients such
@@ -229,9 +257,10 @@ int main (int argc, char **argv){
 			Lx_factor = Lx_factor / (REAL)lcm_Lxyz;
 			Ly_factor = Ly_factor / (REAL)lcm_Lxyz;
 			Lz_factor = Lz_factor / (REAL)lcm_Lxyz;
+            isNotCubic = true;
 		} else {
-			isNotCubic = false;
 			// Must be initialized to its default value for hit.Real3DimField_to_BinaryFile(...)
+            isNotCubic = false;
 			Lx_factor = 1.0;
 			Ly_factor = 1.0;
 			Lz_factor = 1.0;
@@ -294,13 +323,22 @@ int main (int argc, char **argv){
 			isVelGradInvkOut = false;
 			isVelGradInvkOut_iter = false;
 		}
+		if (PM["Save_Path"].GetIsSet()) {
+            if (PM["Save_Iterations"].GetIsSet()) isSaving = true;
+            else crash("Save path was specified but the number of iterations was not.");
+        }
+        else if(PM["Save_Iterations"].GetIsSet()) crash("Save path was not specified but the number of iterations was set.");
+        else isSaving = false;
+        if(isRestarting and (!PM["Start_time"].GetIsSet() or !PM["Start_iter"].GetIsSet())){
+            crash("Cannot restart since the start time or iteration were not specified.");
+        }
 	}
 
 	//===================================================
 	// INITIALIZATION OF OBJECTS
 	//===================================================
 	//Homogeneous Isotropic turbulence solver
-	HIT hit(Nx,Ny,Nz,Mx,My,Mz,nu,C_Smag,C_At,Lx_factor,Ly_factor,Lz_factor,omega_x,omega_y,omega_z,ASCII_Input_Filename,Binary_Input_Filename,Nx_file,Ny_file,Nz_file,isReLambda,isInitialFieldFromBinaryFile,isInitialFieldFromASCIIFile,isNotCubic,isRotating,isLES,isComplexConjugateCorrected,isSelfAdaptive);
+	HIT hit(Nx,Ny,Nz,Mx,My,Mz,nu,C_Smag,C_At,Lx_factor,Ly_factor,Lz_factor,omega_x,omega_y,omega_z,ASCII_Input_Filename,Binary_Input_Filename,Nx_file,Ny_file,Nz_file,isReLambda,isInitialFieldFromBinaryFile,isInitialFieldFromASCIIFile,isRotating,isLES,isComplexConjugateCorrected,isSelfAdaptive);
 
 	//Energy cascade to be forced (if so)
 	REAL *Forced_Ek = NULL;
@@ -363,12 +401,6 @@ int main (int argc, char **argv){
 		printf("### Total number of modes:                   ###\n");
 		printf("### Nx:%4d,  Ny:%4d,  Nz:%4d              ###\n", Nx, Ny, Nz);
 		printf("### Mx:%4d,  My:%4d,  Mz:%4d              ###\n", Mx, My, Mz); //Values used in FFT
-		if (isNotCubic) {
-			printf("###------------------------------------------###\n");
-			printf("### Number of relevant modes:                ###\n");
-			printf("### Nx:%4d,  Ny:%4d,  Nz:%4d              ###\n", Nx, Ny, Nz); //Actual relevant values (when the domain is not cubic)
-			printf("### Mx:%4d,  My:%4d,  Mz:%4d              ###\n", Mx, My, Mz);
-		}
 		printf("################################################\n\n");
 	}
 
@@ -377,6 +409,25 @@ int main (int argc, char **argv){
 	//===================================================
 	//Auxiliary variables
 	int iter = 0; //Number of iteration
+    if(isRestarting){
+        iter = start_iter;
+        hit.settime(start_time);
+        hit.LoadInst(RestartFolder);
+    }
+    bool save_A = true;
+    char save_A_dir[256];
+    char save_B_dir[256];
+    char save_param_file_A[256];
+    char save_param_file_B[256];
+    strcpy(save_A_dir, SaveInstFolderBasename);
+    strcpy(save_B_dir, SaveInstFolderBasename);
+    strcat(save_A_dir, "_A");
+    strcat(save_B_dir, "_B");
+    strcpy(save_param_file_A, save_A_dir);
+    strcpy(save_param_file_B, save_B_dir);
+    strcat(save_param_file_A, "/parameters");
+    strcat(save_param_file_B, "/parameters");
+    
 	clock_t timebegloop = clock(); //Time before main loop
 #if(QA) //USED FOR QA TESTS
 	pprintf("\n\n");
@@ -406,6 +457,34 @@ int main (int argc, char **argv){
 		}
 		//Update of iteration counter
 		iter++;
+        if(isSaving and iter%SaveInst_Freq == 0){
+            if(save_A){
+                if(myrank == 0) printf("Saving instant A...");
+                hit.SaveInst(save_A_dir);
+                if(myrank == 0) ExportParameters(save_param_file_A, &PM,
+                                isReLambda, isReLambda_iter, isInitialFieldFromBinaryFile,
+                                isInitialFieldFromASCIIFile, isForcedEk, isNullifyMissingEk,
+                                isRotating, isLES, isSelfAdaptive, isComplexConjugateCorrected,
+                                isOpenMP,	isVelPhysOut, isVelPhysOut_iter, isVelFourOut,
+                                isVelFourOut_iter, isEkOut, isEkOut_iter, isVelGradInvkOut,
+                                isVelGradInvkOut_iter, isSaving, isNotCubic, OMP_Threads,lcm_Lxyz,hit.gettime(),iter);
+                save_A = false;
+                if(myrank == 0) printf("complete\n");
+            }
+            else{
+                if(myrank == 0) printf("Saving instant B...");
+                hit.SaveInst(save_B_dir);
+                if(myrank == 0) ExportParameters(save_param_file_B, &PM,
+                                isReLambda, isReLambda_iter, isInitialFieldFromBinaryFile,
+                                isInitialFieldFromASCIIFile, isForcedEk, isNullifyMissingEk,
+                                isRotating, isLES, isSelfAdaptive, isComplexConjugateCorrected,
+                                isOpenMP,	isVelPhysOut, isVelPhysOut_iter, isVelFourOut,
+                                isVelFourOut_iter, isEkOut, isEkOut_iter, isVelGradInvkOut,
+                                isVelGradInvkOut_iter, isSaving, isNotCubic, OMP_Threads,lcm_Lxyz,hit.gettime(),iter);
+                save_A = true;
+                if(myrank == 0) printf("complete\n");
+            }
+        }
 #if(QA) //USED FOR QA TESTS
 		if (iter % 1 == 0) {
 			hit.Recalculate_Reynolds_Lambda(); //It also recalculates energy and enstrophy
@@ -562,3 +641,153 @@ void Read_Ek_Input_File(const int& Last_K, REAL* Ek_input, const char* EkFilenam
 		crash("ERROR: Read_Ek_Input_File(): Passed Ek_input[0]=%f, but it is ignored if initial field is set through HIT::Input_K41_Fiel()\n", Ek_input[0]);
 	}
 };
+
+void ExportParameters(const char *filename, CParamInitManager * const PM,
+        bool isReLambda, bool isReLambda_iter, bool isInitialFieldFromBinaryFile,
+        bool isInitialFieldFromASCIIFile, bool isForcedEk, bool isNullifyMissingEk,
+        bool isRotating, bool isLES, bool isSelfAdaptive, bool isComplexConjugateCorrected,
+        bool isOpenMP,	bool isVelPhysOut, bool isVelPhysOut_iter, bool isVelFourOut,
+        bool isVelFourOut_iter, bool isEkOut, bool isEkOut_iter, bool isVelGradInvkOut,
+        bool isVelGradInvkOut_iter, bool isSaving, bool isNotCubic, int OMP_Threads, int lcm_Lxyz,
+        double time, int iter
+){
+    FILE* file;
+    file = fopen(filename, "w");
+    fprintf(file, "################################################\n");
+    fprintf(file, "#################### NEEDED ####################\n");
+    fprintf(file, "################################################\n");
+    fprintf(file, "#### Significant Fourier coefficients to be computed (note that mesh size will be: (3/2*Nx)x(3/2*Ny)x(3/2*Nz))\n");
+    fprintf(file, "Nx %d\n", *(int*)(*PM)["Nx"].GetParPointer());
+    fprintf(file, "Ny %d\n", *(int*)(*PM)["Ny"].GetParPointer());
+    fprintf(file, "Nz %d\n", *(int*)(*PM)["Nz"].GetParPointer());
+    fprintf(file, "#### Either kinematic viscosity or Reynolds lambda number has to be fixed\n");
+    if(isReLambda){
+        fprintf(file, "Reynolds_lambda %.2f   ### Reynolds lambda\n", *(double*)(*PM)["Reynolds_lambda"].GetParPointer());
+        if(isReLambda_iter){
+            fprintf(file, "Reynolds_lambda_Freq %d   ### Reynolds lambda forcing frequency. (Omitted/equal to zero => Only force at the beginning of the simulation)\n", *(int*)(*PM)["Reynolds_lambda_Freq"].GetParPointer());
+        }
+    }
+    else{
+        fprintf(file, "nu %.4e  ### Kinematic viscosity\n", *(double*)(*PM)["nu"].GetParPointer());
+    }
+    fprintf(file, "\n");
+    fprintf(file, "Final_Time %.2f ### Last instant of time to be simulated\n",*(double*)(*PM)["Final_Time"].GetParPointer());
+    fprintf(file, "\n");
+    fprintf(file, "################################################\n");
+    fprintf(file, "################### OPTIONAL ###################\n");
+    fprintf(file, "################################################\n");
+    fprintf(file, "#### Output of the results obtained:\n");
+    fprintf(file, "##		Field = 1				=>	Output of Field, at least, at the end of the simulation\n");
+    fprintf(file, "##		Elsewhere (or omitted)	=>	No output of Field\n");
+    if(isVelPhysOut){
+        fprintf(file, "Velocity_Physical 1\n");
+    }
+    if(isVelFourOut){
+        fprintf(file, "Velocity_Fourier 1\n");
+    }
+    if(isEkOut){
+        fprintf(file, "Energy_Cascade 1\n");
+    }
+    if(isVelGradInvkOut){
+        fprintf(file, "VelGradInv_Spectra 1\n");
+    }
+    fprintf(file, "#### Output frequency in terms of the number of iterations. (Omitted/equal to zero => Output only at the end of the simulation)\n");
+    if(isVelPhysOut_iter){
+        fprintf(file, "Velocity_Phys_Freq %d\n", *(int*)(*PM)["Velocity_Phys_Freq"].GetParPointer());
+    }
+    if(isVelFourOut_iter){
+        fprintf(file, "Velocity_Four_Freq %d\n", *(int*)(*PM)["Velocity_Four_Freq"].GetParPointer());
+    }
+    if(isEkOut_iter){
+        fprintf(file, "Energy_Cascade_Freq %d\n", *(int*)(*PM)["Energy_Cascade_Freq"].GetParPointer());
+    }
+    if(isVelGradInvkOut_iter){
+        fprintf(file, "VelGradInv_Spectra_Freq %d\n", *(int*)(*PM)["VelGradInv_Spectra_Freq"].GetParPointer());
+    }
+    fprintf(file, "#### Storage location of output files relative path from \"./build\". (Omitted => folder containing the executable (\"./build\"))\n");
+    if(isVelPhysOut){
+        fprintf(file, "Velocity_Phys_Folder %s\n", (char*)(*PM)["Velocity_Phys_Folder"].GetParPointer());
+    }
+    if(isVelFourOut){
+        fprintf(file, "Velocity_Four_Folder %s\n", (char*)(*PM)["Velocity_Four_Folder"].GetParPointer());
+    }
+    if(isEkOut or isVelGradInvkOut){
+        fprintf(file, "Spectra_Folder %s\n", (char*)(*PM)["Spectra_Folder"].GetParPointer());
+    }
+    fprintf(file, "\n");
+    if(isSaving){
+        fprintf(file, "#### Location for storing saved instants and frequency of saving\n");
+        fprintf(file, "Save_Path %s\n", (char*)(*PM)["Save_Path"].GetParPointer());
+        fprintf(file, "Save_Iterations %d\n", *(int*)(*PM)["Save_Iterations"].GetParPointer());
+    }
+    fprintf(file, "### RESTARTING INFORMATION ###\n");
+    fprintf(file, "Start_time %.5f\n",time);
+    fprintf(file, "Start_iter %d\n",iter);
+    fprintf(file, "\n");
+    fprintf(file, "#### Initial velocity in physical space from either ASCII or binary file (missing fields => K41 initial distribution |k|^{-5/3})\n");
+    if(isInitialFieldFromASCIIFile){
+        fprintf(file, "ASCII_Input_Filename %s\n", (char*)(*PM)["ASCII_Input_Filename"].GetParPointer());
+    }
+    if(isInitialFieldFromBinaryFile){
+        fprintf(file, "Binary_Input_Filename %s\n", (char*)(*PM)["Binary_Input_Filename"].GetParPointer());
+    }
+    if(isInitialFieldFromASCIIFile or isInitialFieldFromBinaryFile){
+        fprintf(file, "#### Number of nodes in file\n");
+        fprintf(file, "Nx_file %d\n", *(int*)(*PM)["Nx_file"].GetParPointer());
+        fprintf(file, "Ny_file %d\n", *(int*)(*PM)["Ny_file"].GetParPointer());
+        fprintf(file, "Nz_file %d\n", *(int*)(*PM)["Nz_file"].GetParPointer());
+    }
+    fprintf(file, "\n");
+    if((*PM)["InputEkFilename"].GetIsSet()){
+        fprintf(file, "#### Forced energy cascade from file (Any field omitted => HIT decay)\n");
+        fprintf(file, "InputEkFilename %s  ### Ek for |k|=0 must be omitted (and start from |k|=1)\n", (char*)(*PM)["InputEkFilename"].GetParPointer());
+        if(isForcedEk){
+            fprintf(file, "Last_K %d ### Highest round(|k|) of the forced energy cascade (can be as high as desired, although extra terms will be ignored)\n", *(int*)(*PM)["Last_K"].GetParPointer());
+            if(isNullifyMissingEk){
+                fprintf(file, "Nullify_MissingK 1 ### Set Ek=0 for all k>Last_K (Omitted/equal to zero => Do not nullify)\n");
+            }
+            fprintf(file, "Final_Forced_Time %.2f ### Last instant of time on which energy cascade is forced (Final_Forced_Time=0 => Forced Ek until Final_Time is reached)\n",*(double*)(*PM)["Final_Forced_Time"].GetParPointer());
+        }
+    }
+    fprintf(file, "\n");
+    if(isNotCubic){
+        fprintf(file, "#### Length proportionality factors (INTEGER NUMBERS!!!):\n");
+        fprintf(file, "#		(Lx,Ly,Lz) = (a,b,c)  =>  Lx=aL, Ly=bL, Lz=cL\n");
+        fprintf(file, "#		Omitted				  =>  Lx=Ly=Lz=L\n");
+        fprintf(file, "Lx %.0f\n", lcm_Lxyz * *(double*)(*PM)["Lx"].GetParPointer());
+        fprintf(file, "Ly %.0f\n", lcm_Lxyz * *(double*)(*PM)["Ly"].GetParPointer());
+        fprintf(file, "Lz %.0f\n", lcm_Lxyz * *(double*)(*PM)["Lz"].GetParPointer());
+    }
+    fprintf(file, "\n");
+    if(isRotating){
+        fprintf(file, "#### Rotation of the system\n");
+        fprintf(file, "omega_x	%.3f		### Angular rotation velocity of the system x-direction (Omitted => omega_x = 0.0)\n", *(double*)(*PM)["omega_x"].GetParPointer());
+        fprintf(file, "omega_y	%.3f		### Angular rotation velocity of the system y-direction (Omitted => omega_x = 0.0)\n", *(double*)(*PM)["omega_y"].GetParPointer());
+        fprintf(file, "omega_z	%.3f		### Angular rotation velocity of the system z-direction (Omitted => omega_x = 0.0)\n", *(double*)(*PM)["omega_z"].GetParPointer());
+    }
+    fprintf(file, "\n");
+    if(isLES){
+        fprintf(file, "#### LES turbulence modelling\n");
+        fprintf(file, "C_Smag	%.3f	### Smagorinsky model constant (Omitted/equal to zero => No LES modelling)\n", *(double*)(*PM)["C_Smag"].GetParPointer());
+    }
+    fprintf(file, "#### Timestep scaling constant: At = C_At * At\n");
+    fprintf(file, "C_At	%.3f	\n", *(double*)(*PM)["C_At"].GetParPointer());
+    fprintf(file, "\n");
+    fprintf(file, "#### Temporal integration scheme:\n");
+    fprintf(file, "##		SelfAdaptiveTimestep = 1  =>  Self-adaptive temporal scheme\n");
+    fprintf(file, "##		Elsewhere (or omitted)	  =>  CFL timestep + Adams-Bashforth scheme\n");
+    if(isSelfAdaptive){
+        fprintf(file, "SelfAdaptiveTimestep	1\n");
+    }
+    fprintf(file, "#### Correction of machine error on the complex conjugates present in plane k3=0 (z=0):\n");
+    fprintf(file, "##		ComplexConjugateCorrection = 1  =>  Correction\n");
+    fprintf(file, "##		Elsewhere (or omitted)			=>  Omission (less stable but faster)\n");
+    if(isComplexConjugateCorrected){
+        fprintf(file, "ComplexConjugateCorrection	1\n");
+    }
+    fprintf(file, "\n");
+    fprintf(file, "#### Parallelization\n");
+    if(isOpenMP){
+        fprintf(file, "OMP_Threads	%d\n", OMP_Threads);
+    }
+}

@@ -220,6 +220,18 @@ public:
     inline bool GetCrashIt(void){ return crashIt==0 ? false : true ; }
     inline char* GetParName(void){ return parName; }
     inline char GetParType(void) { return parType; }
+    inline void* GetParPointer(){
+        switch( parType ){
+            case TYPE_INT:
+                return ptrInt; break;
+            case TYPE_DOUBLE:
+                return ptrDouble; break;
+            case TYPE_STRING:
+            case TYPE_WORD:
+                return ptrChar; break;
+        }
+        return nullptr;
+    }
 };
 
 
