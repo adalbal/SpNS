@@ -2,8 +2,10 @@
 #define __FFTW_PACKAGE__
 
 #include <fftw3-mpi.h>
+#include <time.h>
 
 #include "util.h"
+#include "Profiler.h"
 
 //=====================================================================================================================
 // Preprocessor definitions (FFTW related. The rest are in util.h)
@@ -30,6 +32,14 @@ class FFT_package {
 			myrank(MyID()) //Rank of the current process
 			{
 				FFT_init();
+#if PROFILE 
+                int M = Mx*My*2*(Mz_2+1);
+                int N = Mx*My*2*(Mz/3+1)*4/9;
+
+                FFT_Profiler = FunctionProfiler("FFT_package::FFTWr2c",flopsr2c,2 * M * BYTES);
+                IFFT_Profiler = FunctionProfiler("FFT_package::IFFTWc2r",flopsc2r,2 * M * BYTES);
+                FFT_Norm_Profiler = FunctionProfiler("FFT_package::Fourier_Normalization",N,2 * N * BYTES);
+#endif
 			}; //def. constructor
 
 		~FFT_package() {
@@ -54,6 +64,7 @@ class FFT_package {
 		void Fourier_Normalization(REAL* phi); //Normalizes all components of real vectors
 		void Fourier_Normalization(COMPLEX* phi); //Normalizes all components of complex vectors 
 
+        FunctionProfiler FFT_Profiler,IFFT_Profiler,FFT_Norm_Profiler;
 	private :
 		const int Mx, My, Mz, Mz_2;
 		const REAL norm_Fourier;
@@ -63,8 +74,9 @@ class FFT_package {
 		ptrdiff_t local_0_start; //Value of smallest X-frequency stored by current process - PHYSICAL
 		ptrdiff_t local_n1; //Number of different Y-frequencies stored by current process - FOURIER (transposed)
 		ptrdiff_t local_1_start; //Value of smallest X-frequency stored by current process - FOURIER (transposed)
-
+        
 		plan r2c_plan, c2r_plan; //FFTW plans
+        double flopsr2c, flopsc2r;
 
 		// Buffers for plan arrays
 		COMPLEX *complex_3D;
@@ -76,7 +88,6 @@ const ptrdiff_t& FFT_package::getlocal_n0() const { return local_n0;};
 const ptrdiff_t& FFT_package::getlocal_0_start() const { return local_0_start;};
 const ptrdiff_t& FFT_package::getlocal_n1() const { return local_n1;};
 const ptrdiff_t& FFT_package::getlocal_1_start() const { return local_1_start;};
-
 
 #endif //__FFTW_PACKAGE__
 

@@ -8,6 +8,7 @@ int iter = 0;
 //=====================================================================================================================
 
 void HIT::New_Fractional_Step_Method() {
+    FSM_Profiler.clockStart();
 #if(QA) //USED FOR QA TESTS
 	Check_PhysFour_Energy(1e-13);
 #endif
@@ -32,6 +33,7 @@ void HIT::New_Fractional_Step_Method() {
 		Recalculate_Divergence_Free_Projection();
 		//Obtention of new timestep
 		Recalculate_TimeStep();
+
 		//Update of total simulated time and intern iteration counter -- master-only:
 		//done by every thread, `iter` would advance by nthreads per real timestep.
 		#pragma omp master
@@ -40,6 +42,7 @@ void HIT::New_Fractional_Step_Method() {
 			iter++;
 		}
 	}
+    FSM_Profiler.clockEnd();
 };
 
 //===================================================
@@ -52,10 +55,10 @@ void HIT::New_Fractional_Step_Method() {
 void HIT::Recalculate_Velocity_Gradients_Fourier_Coefficients() {
 	LOOP_FOURIER_k1k2k3{ //Velocity spatial derivatives in Fourier space
 		const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
-		const REAL k1_r  = FOURIER_FREQ(a, Mx)/Lx_factor;
-		const REAL k2_r  = FOURIER_FREQ(b, local_1_start, My)/Ly_factor;
-		const REAL k3_r  = k3/Lz_factor;
 		if (dealiased[ind]) {
+            const REAL k1_r  = FOURIER_FREQ(a, Mx)/Lx_factor;
+            const REAL k2_r  = FOURIER_FREQ(b, local_1_start, My)/Ly_factor;
+            const REAL k3_r  = k3/Lz_factor;
 			gradu_k[0][ind][0] = -k1_r * uk_1[ind][1];  gradu_k[0][ind][1] = k1_r * uk_1[ind][0]; //dudx_k
 			gradu_k[1][ind][0] = -k2_r * uk_1[ind][1];  gradu_k[1][ind][1] = k2_r * uk_1[ind][0]; //dudy_k
 			gradu_k[2][ind][0] = -k3_r * uk_1[ind][1];  gradu_k[2][ind][1] = k3_r * uk_1[ind][0]; //dudz_k
@@ -81,6 +84,7 @@ void HIT::Recalculate_Velocity_Gradients_Fourier_Coefficients() {
 // Vorticity (curl of u) in Fourier space
 // If non-LES, used to save 6 IFFT in Recalculate_Convective_Fourier_Coefficients()
 void HIT::Recalculate_Vorticity_Fourier_Coefficients() {
+    Vort_Profiler.clockStart();
 	LOOP_FOURIER_k1k2k3 {
 		const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
 		const REAL k1_r  = FOURIER_FREQ(a, Mx)/Lx_factor;
@@ -103,6 +107,7 @@ void HIT::Recalculate_Vorticity_Fourier_Coefficients() {
 			}
 		}
 	}
+    Vort_Profiler.clockEnd();
 };
 // Calculation of physical velocity using Fourier series expansion
 void HIT::Recalculate_Velocity_Antitransform() {
@@ -111,9 +116,11 @@ void HIT::Recalculate_Velocity_Antitransform() {
 	//instead of two. Auxiliary copy needed because c2r leaves garbage at input.
 	#pragma omp master
 	{
+        MC_Profiler.clockStart();
 		memcpy(uk_aux, uk_1, sizeof(COMPLEX) * alloc_local);
 		memcpy(vk_aux, vk_1, sizeof(COMPLEX) * alloc_local);
 		memcpy(wk_aux, wk_1, sizeof(COMPLEX) * alloc_local);
+        MC_Profiler.clockEnd();
 		fftw.IFFTWc2r(uk_aux,u);
 		fftw.IFFTWc2r(vk_aux,v);
 		fftw.IFFTWc2r(wk_aux,w);
@@ -198,12 +205,14 @@ void HIT::Recalculate_Convective_Fourier_Coefficients() {
 		}
 		#pragma omp barrier
 		//vort x u; sign matches u.grad(u) (Rx1_k negates convx_k, as in the LES branch)
+        CP_Profiler.clockStart();
 		LOOP_REAL {
 			const int ind = (i*My + j) * 2*(Mz_2 + 1) + k;
 			convx[ind] = vort[1][ind]*w[ind] - vort[2][ind]*v[ind];
 			convy[ind] = vort[2][ind]*u[ind] - vort[0][ind]*w[ind];
 			convz[ind] = vort[0][ind]*v[ind] - vort[1][ind]*u[ind];
 		}
+        CP_Profiler.clockEnd();
 		#pragma omp master
 		{
 			fftw.FFTWr2c(convx,convx_k);
@@ -299,7 +308,9 @@ void HIT::Recalculate_SGS_Tensor_Divergence_Fourier_Coefficients() {
 void HIT::Recalculate_R_vector_Fourier_Coefficients() {
 	//NOWAIT: Rx0_k/Ry0_k/Rz0_k aren't read again until well past several later
 	//barriers, which already flush this write for every thread by then.
+    MC_Profiler.clockStart();
 	COPY3_COMPLEX_NOWAIT(Rx0_k,Ry0_k,Rz0_k, Rx1_k,Ry1_k,Rz1_k, alloc_local);
+    MC_Profiler.clockEnd();
 	//Calculate new R vector in Fourier space
 	Recalculate_Convective_Fourier_Coefficients();
 	//NOWAIT: safe in all 4 isLES x isRotating combinations -- whichever of {this
@@ -308,6 +319,7 @@ void HIT::Recalculate_R_vector_Fourier_Coefficients() {
 	//these loops share the same shape/schedule, so thread t's own writes here
 	//happen-before thread t's own writes to the same indices later; no other
 	//thread touches them.
+    R_Profiler.clockStart();
 	LOOP_FOURIER_NOWAIT {
 		const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
 		if (dealiased[ind]) {
@@ -355,6 +367,7 @@ void HIT::Recalculate_R_vector_Fourier_Coefficients() {
 			}
 		}
 	}
+    R_Profiler.clockEnd();
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////
 	#if 0
 	const bool isForcing = true;
@@ -411,15 +424,20 @@ void HIT::Recalculate_Predictor_Velocity_Fourier_Coefficients() {
 	if (isSelfAdaptive) {
 		//Update old values
 		if (iter > 0) { //Initial old velocity field equal to 0.0 unstabilities
+            MC_Profiler.clockStart();
 			COPY3_COMPLEX(uk_aux,vk_aux,wk_aux, uk_0,vk_0,wk_0, alloc_local);
+            MC_Profiler.clockEnd();
 		}
+        MC_Profiler.clockStart();
 		COPY3_COMPLEX(uk_0,vk_0,wk_0, uk_1,vk_1,wk_1, alloc_local);
+        MC_Profiler.clockEnd();
 		//_kappa05 already computed pre-fork by New_Fractional_Step_Method -- see the
 		//comment there.
 		//Calculation of new coefficients
 		//nowait: safe because the caller's very next call, Recalculate_Divergence_Free_
 		//Projection, opens with a LOOP_FOURIER_k1k2k3 over the exact same trip count --
 		//see the note in util.h.
+        TI_Profiler.clockStart();
 		LOOP_FOURIER_NOWAIT {
 			const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
 			if (dealiased[ind]) {
@@ -434,11 +452,15 @@ void HIT::Recalculate_Predictor_Velocity_Fourier_Coefficients() {
 				}
 			}
 		}
+        TI_Profiler.clockEnd();
 	} else {
 		//Update old values
-		COPY3_COMPLEX(uk_0,vk_0,wk_0, uk_1,vk_1,wk_1, alloc_local);
+        MC_Profiler.clockStart();
+        COPY3_COMPLEX(uk_0,vk_0,wk_0, uk_1,vk_1,wk_1, alloc_local);
+        MC_Profiler.clockEnd();
 		//Calculation of new coefficients
 		//nowait: see the identical note on the isSelfAdaptive branch's final loop above.
+        TI_Profiler.clockStart();
 		LOOP_FOURIER_NOWAIT {
 			const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
 			if (dealiased[ind]) {
@@ -450,6 +472,7 @@ void HIT::Recalculate_Predictor_Velocity_Fourier_Coefficients() {
 				}
 			}
 		}
+        TI_Profiler.clockEnd();
 	}
 };
 
@@ -459,16 +482,17 @@ void HIT::Recalculate_Predictor_Velocity_Fourier_Coefficients() {
 
 // Divergence-free projection of predictor velocity (result of substracting the gradient of pseudo-pressure -> operator (k^t·k)/(k·k))
 void HIT::Recalculate_Divergence_Free_Projection() {
+    Proj_Profiler.clockStart();
 	//Projection of Predictor velocity, result stored back into uk_1/vk_1/wk_1.
 	//NOWAIT: not read again until next iteration's Recalculate_Velocity_Gradients_
 	//Fourier_Coefficients, after the parallel region closes and reopens (itself a
 	//full synchronization).
 	LOOP_FOURIER_NOWAIT {
 		const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
-		const REAL k1_r  = FOURIER_FREQ(a, Mx)/Lx_factor;
-		const REAL k2_r  = FOURIER_FREQ(b, local_1_start, My)/Ly_factor;
-		const REAL k3_r  = k3/Lz_factor;
 		if (dealiased[ind]) {
+            const REAL k1_r  = FOURIER_FREQ(a, Mx)/Lx_factor;
+            const REAL k2_r  = FOURIER_FREQ(b, local_1_start, My)/Ly_factor;
+            const REAL k3_r  = k3/Lz_factor;
 			for (int ic=0; ic<=1; ic++){ //ic=0 => Real part, ic=1 => Imaginary part
 				const REAL aux = ((rad2_r[ind]>0) ? ((k1_r*uk_1[ind][ic]+k2_r*vk_1[ind][ic]+k3_r*wk_1[ind][ic])/rad2_r[ind]) : 0.0);
 				uk_1[ind][ic] -= aux * k1_r;
@@ -477,6 +501,7 @@ void HIT::Recalculate_Divergence_Free_Projection() {
 			}
 		}
 	}
+    Proj_Profiler.clockEnd();
 };
 
 //===================================================
@@ -484,11 +509,13 @@ void HIT::Recalculate_Divergence_Free_Projection() {
 //===================================================
 //Obtention of new timestep
 void HIT::Recalculate_TimeStep() {
+    TS_Profiler.clockStart();
 	if (isSelfAdaptive) {
 		Recalculate_SelfAdaptive_TimeStep();
 	} else {
 		Recalculate_CFL_TimeStep();
 	}
+    TS_Profiler.clockEnd();
 }
 // Calculation of new self-adaptive timestep
 void HIT::Recalculate_SelfAdaptive_TimeStep() {
@@ -1103,7 +1130,6 @@ void HIT::HIT_init() {
 	//bool*
 	dealiased = (bool*) MALLOC(sizeof(bool) * alloc_local);
 	conjugate = (bool*) MALLOC(sizeof(bool) * alloc_local);
-
 	//===================================================
 	// 2. INITIALIZATIONS OF AUXILIAR INTERNAL VARIABLES
 	//===================================================

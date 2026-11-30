@@ -154,6 +154,7 @@ int pprintf0(const char *fmt,...); // prints to log and zero procs to stdout
 
 int MyID(); // reports MPI id
 int NumProc(); // reports MPI size
+int NumThreads(); //Report threads per rank
 
 void open_logfile(void); //Opens output logfile
 void init_parallel(const bool& isOpenMP, const int& OMP_Threads, int *argc, char ***argv); // init of MPI+OMP

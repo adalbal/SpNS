@@ -25,6 +25,8 @@ void Read_Ek_Input_File (const int& Last_K, REAL* Ek_input, const char* EkFilena
 // main program
 //=====================================================================================================================
 int main (int argc, char **argv){
+    FunctionProfiler MainProfile("main",0,0);
+    MainProfile.clockStart();
 	//===================================================
 	// PARAMETERS
 	//===================================================
@@ -301,7 +303,7 @@ int main (int argc, char **argv){
 	//===================================================
 	//Homogeneous Isotropic turbulence solver
 	HIT hit(Nx,Ny,Nz,Mx,My,Mz,nu,C_Smag,C_At,Lx_factor,Ly_factor,Lz_factor,omega_x,omega_y,omega_z,ASCII_Input_Filename,Binary_Input_Filename,Nx_file,Ny_file,Nz_file,isReLambda,isInitialFieldFromBinaryFile,isInitialFieldFromASCIIFile,isNotCubic,isRotating,isLES,isComplexConjugateCorrected,isSelfAdaptive);
-
+    MainProfile.AddChild(&hit.HIT_Profiler);
 	//Energy cascade to be forced (if so)
 	REAL *Forced_Ek = NULL;
 	if (isForcedEk) {
@@ -484,6 +486,7 @@ int main (int argc, char **argv){
 		snprintf(fname, 512, "%s/%s.%s", VelPhysfolder, base_VelPhysfilename.c_str(), Binary_fileformat.c_str());
 		hit.RealVelocity_to_BinaryFile(fname);
 	}
+    hit.HIT_Profiler.clockEnd();
 	//Terminal print of execution times
 	hit.Recalculate_Reynolds_Lambda(); //It also recalculates energy and enstrophy
 	double local_timeTot = ((double) (timeend - timebeg)) / CLOCKS_PER_SEC;
@@ -502,7 +505,7 @@ int main (int argc, char **argv){
 		printf("Total time: %f\n", timeTot);
 		printf("Loop time:  %f\n", timeLoop);
 		printf("Time/iter:  %f\n", (timeLoop/iter));
-		printf("\n");
+    	printf("\n");
 	}
 #if(QA) //USED FOR QA TESTS
 	pprintf("\n");
@@ -522,6 +525,10 @@ int main (int argc, char **argv){
 	delete[] VelGradInvfname;
 	FREE(Forced_Ek);
 
+    MainProfile.clockEnd();
+#if PROFILE
+    MainProfile.DumpProfile("Performance_info.csv");
+#endif
 	//Ending of parallelization
 	end_parallel();
 

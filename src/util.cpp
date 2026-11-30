@@ -17,7 +17,7 @@ int threads_ok;
 #endif
 static int info = 0; //if 1, then additional info is written in log file
 static int init = 0; //initially 0 and, immediately after mpi has been initiated, it is set to 1 (and pprintf starts writing in each log files)
-static int numprocs, myid;
+static int numprocs, myid, numthreads;
 static FILE *afile;
 
 static int NoParallel(void){ return 0; } //unused yet 
@@ -36,6 +36,7 @@ int lcm (const int& n1, const int& n2) {
 
 int MyID(){return myid;}
 int NumProc(){return numprocs;}
+int NumThreads(){return numthreads;}
 
 void open_logfile (void) {
 	if (!shutitup) {
@@ -125,6 +126,7 @@ void init_parallel(const bool& isOpenMP, const int& OMP_Threads, int *argc,char 
 	if (NoParallel()) {
 		myid = 0;
 		numprocs = 1;
+        numthreads = 1;
 	} else if(isOpenMP) {
 		//Multi-threaded MPI FFTW initialization
 		int provided;
@@ -143,6 +145,7 @@ void init_parallel(const bool& isOpenMP, const int& OMP_Threads, int *argc,char 
 		//Rest of MPI related variables
 		if(MPI_Comm_rank(MPI_COMM_WORLD,&myid) != MPI_SUCCESS){fprintf(stderr,"2\n"); exit(-1); };
 		if(MPI_Comm_size(MPI_COMM_WORLD,&numprocs) != MPI_SUCCESS){fprintf(stderr,"3\n"); exit(-1); };
+        numthreads = OMP_Threads;
 	} else {
 		//MPI-only FFTW initialization
 		if(MPI_Init(argc,argv) != MPI_SUCCESS){fprintf(stderr,"1\n"); exit(-1); }
@@ -153,6 +156,7 @@ void init_parallel(const bool& isOpenMP, const int& OMP_Threads, int *argc,char 
 		//Rest of MPI related variables
 		if(MPI_Comm_rank(MPI_COMM_WORLD,&myid) != MPI_SUCCESS){fprintf(stderr,"2\n"); exit(-1); };
 		if(MPI_Comm_size(MPI_COMM_WORLD,&numprocs) != MPI_SUCCESS){fprintf(stderr,"3\n"); exit(-1); };
+        numthreads = 1;
 	}
 
 	if(NoParallel()) return;

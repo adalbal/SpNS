@@ -12,6 +12,7 @@
 #include "util.h"
 #include "FFTW_package.h"
 #include "tensor_algebra.hpp"
+#include "Profiler.h"
 
 using namespace std;
 
@@ -71,7 +72,39 @@ class HIT {
 			isSelfAdaptive(isSelfAdaptive_),
 			time(0.0) //Simulated time
 		{
+#if PROFILE 
+            int M = Mx*My*2*(Mz_2+1);
+            int N = Nx*Ny*2*(Nz_2+1);
+
+            HIT_Profiler   = FunctionProfiler("HIT",0,0);
+            Setup_Profiler = FunctionProfiler("HIT::HIT_init",0,0); //TODO: Add work and bandwidth estimates (LOW PRIORITY)
+            FSM_Profiler   = FunctionProfiler("HIT::New_Fractional_Step_Method",0,0);
+            HIT_Profiler.AddChild(&Setup_Profiler);
+            HIT_Profiler.AddChild(&FSM_Profiler);
+
+            Vort_Profiler  = FunctionProfiler("HIT::Recalculate_Vorticity_Fourier_Coefficients",7.5*N,10.5 * N * BYTES);
+            CP_Profiler    = FunctionProfiler("vort-u_crossproduct",9.0*M,9.0 * M * BYTES);
+            R_Profiler     = FunctionProfiler("conv-diff_sum", 6.5*N,10.0 * N * BYTES);
+            TI_Profiler    = FunctionProfiler("time_integration", 15.0*N,12.0 * N * BYTES);
+            Proj_Profiler  = FunctionProfiler("HIT::Recalculate_Divergence_Free_Projection", 13.5*N,7.0 * N * BYTES);
+            TS_Profiler    = FunctionProfiler("HIT::Recalculate_TimeStep", 0.0,3.0 * M * BYTES);
+            MC_Profiler    = FunctionProfiler("COPY3_COMPLEX", 0.0,6.0 * M * BYTES);
+            FSM_Profiler.AddChild(&fftw.FFT_Profiler);
+            FSM_Profiler.AddChild(&fftw.IFFT_Profiler);
+            FSM_Profiler.AddChild(&fftw.FFT_Norm_Profiler);
+            FSM_Profiler.AddChild(&Vort_Profiler);
+            FSM_Profiler.AddChild(&CP_Profiler);
+            FSM_Profiler.AddChild(&R_Profiler);
+            FSM_Profiler.AddChild(&TI_Profiler);
+            FSM_Profiler.AddChild(&Proj_Profiler);
+            FSM_Profiler.AddChild(&TS_Profiler);
+            FSM_Profiler.AddChild(&MC_Profiler);
+#endif
+
+            HIT_Profiler.clockStart();
+            Setup_Profiler.clockStart();
 			HIT_init();
+            Setup_Profiler.clockEnd();
 		}; //def. constructor
 
 		~HIT() {
@@ -194,6 +227,11 @@ class HIT {
 		inline const REAL& getEnstrophy_init_file() const; //Actual dissipation: epsilon = nu*Enstrophy
 		inline const REAL& getEk(ptrdiff_t K) const;
 
+
+        FunctionProfiler HIT_Profiler,
+                         Setup_Profiler,FSM_Profiler,
+                         Vort_Profiler,CP_Profiler,R_Profiler,
+                         TI_Profiler, Proj_Profiler, TS_Profiler, MC_Profiler;
 	private:
 		FFT_package fftw;
 		const ptrdiff_t Nx, Ny, Nz, Nx_2, Ny_2, Nz_2, Mx, My, Mz, Mx_2, Mz_2, last_rad, last_rad_max;
@@ -291,5 +329,4 @@ const REAL& HIT::getEk_init() const { return Ek_init;};
 const REAL& HIT::getEk_init_file() const { return Ek_init_file;};
 const REAL& HIT::getEnstrophy_init_file() const { return Enstrophy_init_file;};
 const REAL& HIT::getEk(ptrdiff_t K) const { return Ek[K];};
-
 #endif // __HIT_LES__
