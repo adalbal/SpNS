@@ -418,7 +418,6 @@ int main (int argc, char **argv){
         iter = start_iter;
         hit.settime(start_time);
         hit.LoadInst(RestartFolder);
-        hit.SaveInst("PEPITO");
         hit.Recalculate_Velocity_Antitransform();
         if(!isReLambda){
             hit.Recalculate_TimeStep();

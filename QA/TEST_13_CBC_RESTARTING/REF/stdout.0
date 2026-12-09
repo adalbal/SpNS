@@ -1,0 +1,75 @@
+FileBuffer: loading ./Instant_Restart/parameters
+                            Nx: 32
+                            Ny: 32
+                            Nz: 32
+                            nu: 7.787000e-04
+                    Final_Time: 5.00
+                Energy_Cascade: 1
+                Spectra_Folder: .
+                    Start_time: 4.45
+                    Start_iter: 300
+               InputEkFilename: DATA/Forced_Energy_Cascade.dat
+                        Last_K: 150
+             Final_Forced_Time: 0.20
+                        C_Smag: 0.16
+                          C_At: 0.50
+Default used for parameters:
+               Reynolds_lambda: 0.00
+          Reynolds_lambda_Freq: 0
+             Velocity_Physical: 0
+              Velocity_Fourier: 0
+            VelGradInv_Spectra: 0
+            Velocity_Phys_Freq: 0
+            Velocity_Four_Freq: 0
+           Energy_Cascade_Freq: 0
+       VelGradInv_Spectra_Freq: 0
+          Velocity_Phys_Folder: 0dÓ	ü
+          Velocity_Four_Folder:  @Éh¹
+          ASCII_Input_Filename: ¯¥g¹
+         Binary_Input_Filename: #
+                       Nx_file: 0
+                       Ny_file: 0
+                       Nz_file: 0
+              Nullify_MissingK: 0
+                            Lx: 0.00
+                            Ly: 0.00
+                            Lz: 0.00
+                       omega_x: 0.00
+                       omega_y: 0.00
+                       omega_z: 0.00
+          SelfAdaptiveTimestep: 0
+    ComplexConjugateCorrection: 0
+                     Save_Path:  oÓ	ü
+               Save_Iterations: 0
+
+
+Time: 4.477787,    iter:      301,    Dt: 2.705701e-02,    Ek: 5.512072e-02,    Om: 7.161470e+00,    ReLambda:   68.296
+Time: 4.505100,    iter:      302,    Dt: 2.731260e-02,    Ek: 5.470570e-02,    Om: 7.090941e+00,    ReLambda:   68.118
+Time: 4.532797,    iter:      303,    Dt: 2.769748e-02,    Ek: 5.429261e-02,    Om: 7.021015e+00,    ReLambda:   67.940
+Time: 4.560504,    iter:      304,    Dt: 2.770687e-02,    Ek: 5.387935e-02,    Om: 6.951273e+00,    ReLambda:   67.760
+Time: 4.587931,    iter:      305,    Dt: 2.742705e-02,    Ek: 5.347069e-02,    Om: 6.882314e+00,    ReLambda:   67.582
+Time: 4.615188,    iter:      306,    Dt: 2.725721e-02,    Ek: 5.307092e-02,    Om: 6.814894e+00,    ReLambda:   67.408
+Time: 4.642387,    iter:      307,    Dt: 2.719852e-02,    Ek: 5.267888e-02,    Om: 6.748958e+00,    ReLambda:   67.236
+Time: 4.669634,    iter:      308,    Dt: 2.724773e-02,    Ek: 5.229280e-02,    Om: 6.684193e+00,    ReLambda:   67.066
+Time: 4.697038,    iter:      309,    Dt: 2.740373e-02,    Ek: 5.191102e-02,    Om: 6.620306e+00,    ReLambda:   66.897
+Time: 4.724705,    iter:      310,    Dt: 2.766693e-02,    Ek: 5.153199e-02,    Om: 6.557025e+00,    ReLambda:   66.728
+Time: 4.752744,    iter:      311,    Dt: 2.803912e-02,    Ek: 5.115426e-02,    Om: 6.494094e+00,    ReLambda:   66.559
+Time: 4.780970,    iter:      312,    Dt: 2.822576e-02,    Ek: 5.077640e-02,    Om: 6.431268e+00,    ReLambda:   66.389
+Time: 4.808985,    iter:      313,    Dt: 2.801475e-02,    Ek: 5.040053e-02,    Om: 6.368789e+00,    ReLambda:   66.220
+Time: 4.836903,    iter:      314,    Dt: 2.791808e-02,    Ek: 5.003159e-02,    Om: 6.307405e+00,    ReLambda:   66.055
+Time: 4.864840,    iter:      315,    Dt: 2.793703e-02,    Ek: 4.966868e-02,    Om: 6.247137e+00,    ReLambda:   65.891
+Time: 4.892908,    iter:      316,    Dt: 2.806792e-02,    Ek: 4.931019e-02,    Om: 6.187710e+00,    ReLambda:   65.729
+Time: 4.921217,    iter:      317,    Dt: 2.830960e-02,    Ek: 4.895461e-02,    Om: 6.128867e+00,    ReLambda:   65.567
+Time: 4.949880,    iter:      318,    Dt: 2.866248e-02,    Ek: 4.860055e-02,    Om: 6.070373e+00,    ReLambda:   65.406
+Time: 4.979008,    iter:      319,    Dt: 2.912819e-02,    Ek: 4.824666e-02,    Om: 6.012007e+00,    ReLambda:   65.244
+Time: 5.008717,    iter:      320,    Dt: 2.970929e-02,    Ek: 4.789166e-02,    Om: 5.953560e+00,    ReLambda:   65.081
+
+Final time-steps: 320
+Final time:       5.008717
+Final energy:     0.047892
+Final ReLambda:   65.081
+
+Total time: 0.277381
+Loop time:  0.106564
+Time/iter:  0.000333
+

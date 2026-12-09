@@ -1358,7 +1358,7 @@ void HIT::HIT_init() {
 	}
 
 	Ek_init = Recalculate_Energy();
-#if(1)
+#if(0)
 	if (myrank == 0) {
 		cout << "Initial kinetic energy: " << Ek_init << endl;
 	}
