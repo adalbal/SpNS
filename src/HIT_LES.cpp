@@ -1299,21 +1299,23 @@ void HIT::HIT_init() {
 	//===================================================
 	// 6. INITIAL VELOCITY FIELD
 	//===================================================
-	if(isInitialFieldFromBinaryFile || isInitialFieldFromASCIIFile) {
-		//Input velocity (it needs to be after initialization of *dealiased)
-		Input_Real_Field();
-	} else {
-		Input_K41_Field();
-	}
+    if(!isRestarting){
+        if(isInitialFieldFromBinaryFile || isInitialFieldFromASCIIFile) {
+            //Input velocity (it needs to be after initialization of *dealiased)
+            Input_Real_Field();
+        } else {
+            Input_K41_Field();
+        }
 
-	//Trivial initial distribution of R vector
-	for (int ind=0; ind<local_n1*Mx*(Mz_2+1); ind++) {
-		for (int ic=0; ic<=1; ic++){ //ic=0 => Real part, ic=1 => Imaginary part
-			Rx1_k[ind][ic] = 0.0;
-			Ry1_k[ind][ic] = 0.0;
-			Rz1_k[ind][ic] = 0.0;
-		}
-	}
+        //Trivial initial distribution of R vector
+        for (int ind=0; ind<local_n1*Mx*(Mz_2+1); ind++) {
+            for (int ic=0; ic<=1; ic++){ //ic=0 => Real part, ic=1 => Imaginary part
+                Rx1_k[ind][ic] = 0.0;
+                Ry1_k[ind][ic] = 0.0;
+                Rz1_k[ind][ic] = 0.0;
+            }
+        }
+    }
 
 	//===================================================
 	// 7. TIMESTEP
@@ -1356,7 +1358,7 @@ void HIT::HIT_init() {
 	}
 
 	Ek_init = Recalculate_Energy();
-#if(0)
+#if(1)
 	if (myrank == 0) {
 		cout << "Initial kinetic energy: " << Ek_init << endl;
 	}

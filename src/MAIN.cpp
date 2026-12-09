@@ -338,7 +338,7 @@ int main (int argc, char **argv){
 	// INITIALIZATION OF OBJECTS
 	//===================================================
 	//Homogeneous Isotropic turbulence solver
-	HIT hit(Nx,Ny,Nz,Mx,My,Mz,nu,C_Smag,C_At,Lx_factor,Ly_factor,Lz_factor,omega_x,omega_y,omega_z,ASCII_Input_Filename,Binary_Input_Filename,Nx_file,Ny_file,Nz_file,isReLambda,isInitialFieldFromBinaryFile,isInitialFieldFromASCIIFile,isRotating,isLES,isComplexConjugateCorrected,isSelfAdaptive);
+	HIT hit(Nx,Ny,Nz,Mx,My,Mz,nu,C_Smag,C_At,Lx_factor,Ly_factor,Lz_factor,omega_x,omega_y,omega_z,ASCII_Input_Filename,Binary_Input_Filename,Nx_file,Ny_file,Nz_file,isReLambda,isInitialFieldFromBinaryFile,isInitialFieldFromASCIIFile,isRotating,isLES,isComplexConjugateCorrected,isSelfAdaptive,isRestarting);
 
 	//Energy cascade to be forced (if so)
 	REAL *Forced_Ek = NULL;
@@ -401,6 +401,11 @@ int main (int argc, char **argv){
 		printf("### Total number of modes:                   ###\n");
 		printf("### Nx:%4d,  Ny:%4d,  Nz:%4d              ###\n", Nx, Ny, Nz);
 		printf("### Mx:%4d,  My:%4d,  Mz:%4d              ###\n", Mx, My, Mz); //Values used in FFT
+		if (isRestarting) {
+			printf("###------------------------------------------###\n");
+			printf("### Restarting from:                         ###\n");
+			printf("### Iteration: %4d,  Time: %.2f             ###\n", start_iter, start_time);
+		}
 		printf("################################################\n\n");
 	}
 
@@ -413,6 +418,11 @@ int main (int argc, char **argv){
         iter = start_iter;
         hit.settime(start_time);
         hit.LoadInst(RestartFolder);
+        hit.SaveInst("PEPITO");
+        hit.Recalculate_Velocity_Antitransform();
+        if(!isReLambda){
+            hit.Recalculate_TimeStep();
+        }
     }
     bool save_A = true;
     char save_A_dir[256];

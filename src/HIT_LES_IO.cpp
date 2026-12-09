@@ -14,13 +14,13 @@ void HIT::RealVelocity_to_BinaryFile(char const * const filename) const {
 };
 
 void HIT::SaveInst(const char* save_path) const{
-    filesystem::path save_folder(save_path);
+    std::filesystem::path save_folder(save_path);
     //Creates folder if it doesn't exist, or empties it if it does.
     if(myrank == 0){
-        if(!filesystem::exists(save_folder)) filesystem::create_directories(save_folder);
+        if(!std::filesystem::exists(save_folder)) std::filesystem::create_directories(save_folder);
         else {
-            filesystem::remove_all(save_folder);
-            filesystem::create_directories(save_folder);
+            std::filesystem::remove_all(save_folder);
+            std::filesystem::create_directories(save_folder);
         }
     }
     char rk_file[256];
@@ -59,7 +59,9 @@ void HIT::DealiasedComplex3DimField_to_BinaryFile(COMPLEX const * const field_x,
 		MPI_File_close(&fh);
 		MPI_File_open(MCW, filename, MPI_MODE_CREATE | MPI_MODE_WRONLY, MPI_INFO_NULL, &fh);
 	}
-	MPI_Offset bytes_per_component = sizeof(COMPLEX) * Nx * Ny * (Nz/2+1);
+    int total_file_num = 0;
+    MPI_Allreduce(&num_dealiased, &total_file_num, 1, MPI_INT, MPI_SUM, MCW);
+	MPI_Offset bytes_per_component = sizeof(COMPLEX) * total_file_num;
 	//Allocate memory for current's process dealiased field[ind] coefficients
 	COMPLEX *field_dealiased = alloc_complex(num_dealiased);
 	//Parallel output of each component of the complex field
@@ -88,7 +90,7 @@ void HIT::DealiasedComplex3DimField_to_BinaryFile(COMPLEX const * const field_x,
 		if (ind_dealiased!=num_dealiased) crash("The number of dealiased complex terms does not match!\n");
 		//Output of field_dealiased
 		MPI_File_seek(fh, offset_Fourier+coord*bytes_per_component, MPI_SEEK_SET);
-		MPI_File_write(fh, field_dealiased, num_dealiased*2, REAL_MPI, &status); //1 COMPLEX = 2 doubles
+		MPI_File_write(fh, field_dealiased, num_dealiased, COMPLEX_MPI, &status); //1 COMPLEX = 2 doubles
 	}
 	//Memory freeing
 	FREE(field_dealiased);
@@ -140,148 +142,103 @@ void HIT::Real3DimField_to_BinaryFile(REAL const * const field_x, REAL const * c
 	MPI_File_close(&fh);
 };
 
-void HIT::BinaryFile_to_DealiasedComplex3DimField(const fftw_complex *const field_x, const fftw_complex *const field_y, const fftw_complex *const field_z, const char *const filename) {
-    //TODO
-    unsigned int total_file_num = Nx * Ny * (Nz_2+1);
-    unsigned int expected_filesize        = sizeof(COMPLEX)       * 3 * total_file_num;
-    unsigned int expected_single_filesize = sizeof(fftwf_complex) * 3 * total_file_num;
-    unsigned int expected_double_filesize = sizeof(fftw_complex)  * 3 * total_file_num;
+void HIT::BinaryFile_to_DealiasedComplex3DimField(COMPLEX *const field_x, COMPLEX *const field_y, COMPLEX *const field_z, const char *const filename) {
+    //TODO - Currently only considers the case where N_file = N_simulation, which is okay for restarting purposes
+    int total_file_num = 0;
+    MPI_Allreduce(&num_dealiased, &total_file_num, 1, MPI_INT, MPI_SUM, MCW);
+	MPI_Offset bytes_per_component = sizeof(COMPLEX) * total_file_num;
+    unsigned int expected_filesize = 3 * bytes_per_component;
     MPI_File fh;
     MPI_Status status;
     MPI_File_open(MCW, filename, MPI_MODE_RDONLY, MPI_INFO_NULL, &fh);
     //Check the size of the input file
     MPI_Offset filesize;
     MPI_File_get_size(fh, &filesize);
-    if ((filesize != expected_single_filesize) && (filesize != expected_double_filesize)) crash("Incorrect size of \"%s\"!! %lld bytes instead of %d bytes (for single-precision) or %d bytes (for double-precision).\n", Binary_Input_Filename, filesize, expected_single_filesize, expected_double_filesize);
-    
-    //bounds for k
-    int k1_x_min = 0; 
+    if (filesize != expected_filesize) crash("Incorrect size of \"%s\"!! %lld bytes instead of %d bytes.\n", filename, filesize, expected_filesize);
+
     //Binary read of input velocity field
     MPI_Datatype Filetype;
-    if (filesize != expected_filesize) { //calculation precision != input precision
-        switch (BYTES) {
-            case 4: //single-precision simulation but double-precision input
-                {
-                    Filetype = MPI_C_DOUBLE_COMPLEX;
-                                        
-                    MPI_Datatype slice_1D, slice_1D, slice_2D, slice_3D;
 
-                    //First slice in z-axis
-                    MPI_Type_contiguous(Nz_2+1, Filetype, &slice_1D);
-                    MPI_Type_create_resized(slice_1D, 0, (Mz/2 + 1) * 16, &slice_1D_sim);
-                    //Second slice in x-axis
-                    int block_lengths[2];
-                    if(Nx%2 == 0){
-                        block_lengths[0] = Nx/2 + 1;
-                        block_lengths[1] = Nx/2 - 1;
-                    }
-                    else{
-                        block_lengths[0] = Nx/2 + 1;
-                        block_lengths[1] = Nx/2;
-                    }
-                    int displacements[2] = {0, int(Mx - block_lengths[1])};
-                    MPI_Type_indexed(2, block_lengths, displacements, slice_1D_file, &slice_send);
+    Filetype = COMPLEX_MPI;
 
-                    //Third slice in x-axis
-                    MPI_Type_create_hvector(local_n0_file, 1, Ny_file * (Nz_file + padding_z) * 8, slice_2D, &slice_3D);
-                    MPI_Type_commit(&slice_3D);
-                    fftw_complex *x_input = NULL, *y_input = NULL, *z_input = NULL;
-                    x_input = fftw_alloc_complex(local_n1);
-                    y_input = fftw_alloc_complex(local_n1);
-                    z_input = fftw_alloc_complex(local_n1);
-                    for(int coord=0; coord<3; coord++){
-                            //Temporary alias
-                            fftw_complex const * field = NULL;
-                            //Alias assignation
-                            switch(coord){
-                                case 0: field = x_input; break;
-                                case 1: field = y_input; break;
-                                case 2: field = z_input; break;
-                            }
-                            //Initialize field_dealiased
-                            int ind_dealiased = 0; //Note that ind_dealiased<=(num_dealiased-1)
-                            //Not called from inside any parallel region -- this relies on serial execution:
-                            //ind_dealiased is a running compaction index, not independent per iteration.
-                            LOOP_FOURIER {
-                                const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
-                                if (dealiased[ind]) {
-                                    for (int ic=0; ic<=1; ic++) { //ic=0 => Real part, ic=1 => Imaginary part
-                                        field_dealiased[ind_dealiased][ic] = field[ind][ic];
-                                    }
-                                    ind_dealiased++;
-                                }
-                            }
-                            if (ind_dealiased!=num_dealiased) crash("The number of dealiased complex terms does not match!\n");
-                            //Output of field_dealiased
-                            MPI_File_seek(fh, offset_Fourier+coord*bytes_per_component, MPI_SEEK_SET);
-                            MPI_File_write(fh, field_dealiased, num_dealiased*2, REAL_MPI, &status); //1 COMPLEX = 2 doubles
-                        }
-                    for (int ind=0; ind<local_n1; ind++) {
-                        field_x[ind] = x_input[ind];
-                        field_y[ind] = y_input[ind];
-                        field_z[ind] = z_input[ind];
-                    }
-                    fftw_free(x_input); fftw_free(y_input); fftw_free(z_input);
-                    MPI_Type_free(&slice_3D);
-                    break;
-                }
-            case 8: //double-precision simulation but single-precision input
-                {
-                    Filetype = MPI_FLOAT;
-                    //Create padded memory buffer
-                    MPI_Datatype slice_1D, slice_2D, slice_3D;
-                    //First slice in z-axis
-                    MPI_Type_vector(Nz_file, 1, 1, Filetype, &slice_1D);
-                    //Second slice in y-axis
-                    MPI_Type_create_hvector(Ny_file, 1, (Nz_file + padding_z) * 4, slice_1D, &slice_2D);
-                    //Third slice in x-axis
-                    MPI_Type_create_hvector(local_n0_file, 1, Ny_file * (Nz_file + padding_z) * 4, slice_2D, &slice_3D);
-                    MPI_Type_commit(&slice_3D);
-                    
-                    float *x_input = NULL, *y_input = NULL, *z_input = NULL;
-                    x_input = fftwf_alloc_real(num_to_allocate);
-                    y_input = fftwf_alloc_real(num_to_allocate);
-                    z_input = fftwf_alloc_real(num_to_allocate);
-                    MPI_File_set_view(fh, 0, Filetype, Filetype, "native", MPI_INFO_NULL);
-                    MPI_File_seek(fh, offset_Real_x, MPI_SEEK_SET);
-                    MPI_File_read(fh, x_input, 1, slice_3D, &status);
-                    MPI_File_seek(fh, offset_Real_y, MPI_SEEK_SET);
-                    MPI_File_read(fh, y_input, 1, slice_3D, &status);
-                    MPI_File_seek(fh, offset_Real_z, MPI_SEEK_SET);
-                    MPI_File_read(fh, z_input, 1, slice_3D, &status);
-                    for (int ind=0; ind<num_to_allocate; ind++) {
-                        field_x[ind] = x_input[ind];
-                        field_y[ind] = y_input[ind];
-                        field_z[ind] = z_input[ind];
-                    }
-                    fftw_free(x_input); fftw_free(y_input); fftw_free(z_input);
-                    MPI_Type_free(&slice_3D);
-                    break;
+    MPI_Datatype slice_1D, slice_1D_extended, slice_2D, slice_3D_aux, slice_3D;
 
-                }
+    //First slice in z-axis
+    MPI_Type_contiguous(Nz_2+1, Filetype, &slice_1D);
+    MPI_Type_create_resized(slice_1D, 0, (Mz/2 + 1) * sizeof(COMPLEX), &slice_1D_extended);
+    //Second slice in x-axis
+    int block_lengths[2];
+    block_lengths[0] = Nx/2 + 1;
+    block_lengths[1] = Nx/2;
+
+    int displacements[2] = {0, int(Mx - block_lengths[1])};
+    MPI_Type_indexed(2, block_lengths, displacements, slice_1D_extended, &slice_2D);
+
+    //Third slice in y-axis
+    //Compute range of frequencies in y
+    int k1,k2;
+    k1 = FOURIER_FREQ3(0, local_1_start, My);
+    k2 = FOURIER_FREQ3(local_n1-1, local_1_start, My);
+    bool isEmptySlice = false;
+
+    if(k1>=0 and k1<=Ny_2){
+        if(k2>=0 and k2<=Ny_2){
+            MPI_Type_contiguous(local_n1, slice_2D, &slice_3D); //contiguous range
         }
-    } else { //calculation precision == input precision
-        Filetype = REAL_MPI;
-        //Create padded memory buffer
-        MPI_Datatype slice_1D, slice_2D, slice_3D;
-        //First slice in z-axis
-        MPI_Type_vector(Nz_file, 1, 1, Filetype, &slice_1D);
-        //Second slice in y-axis
-        MPI_Type_create_hvector(Ny_file, 1, (Nz_file + padding_z) * BYTES, slice_1D, &slice_2D);
-        //Third slice in x-axis
-        MPI_Type_create_hvector(local_n0_file, 1, Ny_file * (Nz_file + padding_z) * BYTES, slice_2D, &slice_3D);
-        MPI_Type_commit(&slice_3D);
+        else if(abs(k2)>Ny_2){
+            MPI_Type_contiguous(Ny_2-local_1_start+1, slice_2D, &slice_3D_aux);
+            MPI_Type_create_resized(slice_3D_aux, 0, local_n1 * Mx * (Mz_2+1) * sizeof(COMPLEX), &slice_3D);
+        }
+        else{
+            block_lengths[0] = Ny_2-local_1_start+1;
+            block_lengths[1] = k2+Ny_2+1;
+            displacements[0] = 0;
+            displacements[1] = local_n1 - block_lengths[0];
+            MPI_Type_indexed(2, block_lengths, displacements, slice_2D, &slice_3D);
 
-        MPI_File_set_view(fh, 0, Filetype, Filetype, "native", MPI_INFO_NULL);
-        MPI_File_seek(fh, offset_Real_x, MPI_SEEK_SET);
+        }
+    }
+    else if(abs(k1)>Ny_2){
+        if(abs(k2)>Ny_2){
+            isEmptySlice = true;
+        }
+        else{
+            block_lengths[0] = k2+Ny_2+1;
+            displacements[0] = local_n1 - block_lengths[0];
+            MPI_Type_indexed(1, block_lengths, displacements, slice_2D, &slice_3D);
+        }
+    }
+    else{
+        MPI_Type_contiguous(local_n1, slice_2D, &slice_3D);
+    }
+
+    int size_of_slice;
+    if(isEmptySlice) size_of_slice = 0;
+    else MPI_Type_size(slice_3D, &size_of_slice);
+    cout << myrank << '\t' << num_dealiased << '\t' << size_of_slice/sizeof(COMPLEX) << endl;
+
+    MPI_File_set_view(fh, 0, Filetype, Filetype, "native", MPI_INFO_NULL);
+    if(!isEmptySlice){
+        MPI_Type_commit(&slice_3D);
+        MPI_File_seek(fh, offset_Fourier, MPI_SEEK_SET);
         MPI_File_read(fh, field_x, 1, slice_3D, &status);
-        MPI_File_seek(fh, offset_Real_y, MPI_SEEK_SET);
+        MPI_File_seek(fh, offset_Fourier + bytes_per_component, MPI_SEEK_SET);
         MPI_File_read(fh, field_y, 1, slice_3D, &status);
-        MPI_File_seek(fh, offset_Real_z, MPI_SEEK_SET);
+        MPI_File_seek(fh, offset_Fourier + 2*bytes_per_component, MPI_SEEK_SET);
         MPI_File_read(fh, field_z, 1, slice_3D, &status);
         MPI_Type_free(&slice_3D);
     }
+    
     MPI_File_close(&fh);
+    //Set uninitialized aliased terms to 0
+    LOOP_FOURIER {
+        const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
+        if (!dealiased[ind]) {
+            field_x[ind][0] = 0; field_x[ind][1] = 0;
+            field_y[ind][0] = 0; field_y[ind][1] = 0;
+            field_z[ind][0] = 0; field_z[ind][1] = 0;
+        }
+    }
 }
 
 void HIT::BinaryFile_to_Real3DimField (REAL * const field_x, REAL * const field_y, REAL * const field_z) {

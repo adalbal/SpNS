@@ -6,7 +6,7 @@
 #include <cstring> //memcpy
 #include <fstream> //to read input file
 #include <functional> //functional
-#include <filesystem>
+#include <filesystem> //requires C++17
 
 #include "fftw3-mpi.h"
 
@@ -27,7 +27,7 @@ class HIT {
 			const REAL& Lx_factor_, const REAL& Ly_factor_, const REAL& Lz_factor_,
 			const REAL& omega_x_, const REAL& omega_y_, const REAL& omega_z_,
 			const char *ASCII_Input_Filename_, const char *Binary_Input_Filename_, const ptrdiff_t& Nx_file_, const ptrdiff_t& Ny_file_, const ptrdiff_t& Nz_file_,
-			const bool& isReLambda_, const bool& isInitialFieldFromBinaryFile_, const bool& isInitialFieldFromASCIIFile_, const bool& isRotating_, const bool& isLES_, const bool& isComplexConjugateCorrected_, const bool& isSelfAdaptive_):
+			const bool& isReLambda_, const bool& isInitialFieldFromBinaryFile_, const bool& isInitialFieldFromASCIIFile_, const bool& isRotating_, const bool& isLES_, const bool& isComplexConjugateCorrected_, const bool& isSelfAdaptive_, const bool& _isRestarting):
 			fftw(Mx_,My_,Mz_), //Class to compute FFT and IFFT
 			Nx(Nx_), //Number of dealiased modes to be calculated
 			Ny(Ny_),
@@ -69,6 +69,7 @@ class HIT {
 			isLES(isLES_),
 			isComplexConjugateCorrected(isComplexConjugateCorrected_),
 			isSelfAdaptive(isSelfAdaptive_),
+            isRestarting(_isRestarting),
 			time(0.0) //Simulated time
 		{
 			HIT_init();
@@ -167,7 +168,7 @@ class HIT {
 		void Recalculate_Invariants_Distribution(const char* filename[5] = NULL);
 		// I/O functions (implemented in HIT_LES_IO.cpp)
 		void DealiasedComplex3DimField_to_BinaryFile(COMPLEX const * const field_x, COMPLEX const * const field_y, COMPLEX const * const field_z, char const * const filename) const;
-		void BinaryFile_to_DealiasedComplex3DimField(COMPLEX const * const field_x, COMPLEX const * const field_y, COMPLEX const * const field_z, char const * const filename);
+		void BinaryFile_to_DealiasedComplex3DimField(COMPLEX * const field_x, COMPLEX * const field_y, COMPLEX * const field_z, char const * const filename);
 		void Real3DimField_to_BinaryFile(REAL const * const field_x, REAL const * const field_y, REAL const * const field_z, char const * const filename) const;
         void BinaryFile_to_Real3DimField (REAL * const field_x, REAL * const field_y, REAL * const field_z);
         void ASCIIFile_to_Real3DimField (REAL * const field_x, REAL * const field_y, REAL * const field_z);
@@ -209,7 +210,7 @@ class HIT {
 		const REAL omega_x, omega_y, omega_z;
 		const char *ASCII_Input_Filename, *Binary_Input_Filename;
 		const ptrdiff_t Nx_file, Ny_file, Nz_file;
-		const bool isReLambda,isInitialFieldFromBinaryFile,isInitialFieldFromASCIIFile,isRotating,isLES,isComplexConjugateCorrected,isSelfAdaptive;
+		const bool isReLambda,isInitialFieldFromBinaryFile,isInitialFieldFromASCIIFile,isRotating,isLES,isComplexConjugateCorrected,isSelfAdaptive,isRestarting;
 		REAL time;
 		REAL MaxVel, At; //Any timestep
 		//Reduction target for the timestep routines' LOOP_REAL_REDUCE(max:...): must be
