@@ -25,23 +25,31 @@ void HIT::SaveInst(const char* save_path) const{
     }
     char rk_file[256];
     char uk_file[256];
+    char uk0_file[256];
     strcpy(rk_file, save_path);
     strcpy(uk_file, save_path);
+    strcpy(uk0_file, save_path);
     strcat(rk_file, "/Rk.bin");
     strcat(uk_file, "/uk.bin");
+    strcat(uk0_file, "/uk0.bin");
     DealiasedComplex3DimField_to_BinaryFile(Rx1_k, Ry1_k, Rz1_k, rk_file);
     DealiasedComplex3DimField_to_BinaryFile(uk_1, vk_1, wk_1, uk_file);
+    DealiasedComplex3DimField_to_BinaryFile(uk_0, vk_0, wk_0, uk0_file);
 } 
 
 void HIT::LoadInst(const char* save_path) {
     char rk_file[256];
     char uk_file[256];
+    char uk0_file[256];
     strcpy(rk_file, save_path);
     strcpy(uk_file, save_path);
+    strcpy(uk0_file, save_path);
     strcat(rk_file, "/Rk.bin");
     strcat(uk_file, "/uk.bin");
+    strcat(uk0_file, "/uk0.bin");
     BinaryFile_to_DealiasedComplex3DimField(Rx1_k, Ry1_k, Rz1_k, rk_file);
     BinaryFile_to_DealiasedComplex3DimField(uk_1, vk_1, wk_1, uk_file);
+    BinaryFile_to_DealiasedComplex3DimField(uk_0, vk_0, wk_0, uk0_file);
 }
 
 //It only outputs significant dealiased terms, i.e.,

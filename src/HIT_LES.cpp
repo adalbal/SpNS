@@ -410,7 +410,7 @@ void HIT::Recalculate_R_vector_Fourier_Coefficients() {
 void HIT::Recalculate_Predictor_Velocity_Fourier_Coefficients() {
 	if (isSelfAdaptive) {
 		//Update old values
-		if (iter > 0) { //Initial old velocity field equal to 0.0 unstabilities
+		if (iter > 0 or (iter==0 and isRestarting)) { //Initial old velocity field equal to 0.0 unstabilities
 			COPY3_COMPLEX(uk_aux,vk_aux,wk_aux, uk_0,vk_0,wk_0, alloc_local);
 		}
 		COPY3_COMPLEX(uk_0,vk_0,wk_0, uk_1,vk_1,wk_1, alloc_local);

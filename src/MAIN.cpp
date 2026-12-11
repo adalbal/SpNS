@@ -349,10 +349,19 @@ int main (int argc, char **argv){
 		Read_Ek_Input_File (last_input_rad, Forced_Ek, EkFilename);
 	}
 
+    if(isRestarting){
+        hit.LoadInst(RestartFolder);
+        hit.Recalculate_Velocity_Antitransform();
+        if(!isReLambda){
+            hit.Recalculate_TimeStep();
+        }
+    }
 	//If Reynolds lambda is passed, then nu has to be set accordingly
 	if (isReLambda) {
 		REAL Forced_Ek_Tot, Forced_Enstrophy_Tot;
-		if (isForcedEk) {
+        if(isRestarting){
+            hit.Forcing_Reynolds_Lambda(ReLambda);
+        } else if (isForcedEk) {
 			Forced_Ek_Tot = 0.0;
 			Forced_Enstrophy_Tot = 0.0;
 			for (int K=1; K<=last_input_rad; K++) { //Forced_Ek[0] assumed to be 0.0
@@ -671,13 +680,13 @@ void ExportParameters(const char *filename, CParamInitManager * const PM,
     fprintf(file, "Nz %d\n", *(int*)(*PM)["Nz"].GetParPointer());
     fprintf(file, "#### Either kinematic viscosity or Reynolds lambda number has to be fixed\n");
     if(isReLambda){
-        fprintf(file, "Reynolds_lambda %.2f   ### Reynolds lambda\n", *(double*)(*PM)["Reynolds_lambda"].GetParPointer());
+        fprintf(file, "Reynolds_lambda %.5f   ### Reynolds lambda\n", *(double*)(*PM)["Reynolds_lambda"].GetParPointer());
         if(isReLambda_iter){
             fprintf(file, "Reynolds_lambda_Freq %d   ### Reynolds lambda forcing frequency. (Omitted/equal to zero => Only force at the beginning of the simulation)\n", *(int*)(*PM)["Reynolds_lambda_Freq"].GetParPointer());
         }
     }
     else{
-        fprintf(file, "nu %.4e  ### Kinematic viscosity\n", *(double*)(*PM)["nu"].GetParPointer());
+        fprintf(file, "nu %.5e  ### Kinematic viscosity\n", *(double*)(*PM)["nu"].GetParPointer());
     }
     fprintf(file, "\n");
     fprintf(file, "Final_Time %.2f ### Last instant of time to be simulated\n",*(double*)(*PM)["Final_Time"].GetParPointer());
@@ -730,7 +739,7 @@ void ExportParameters(const char *filename, CParamInitManager * const PM,
         fprintf(file, "Save_Iterations %d\n", *(int*)(*PM)["Save_Iterations"].GetParPointer());
     }
     fprintf(file, "### RESTARTING INFORMATION ###\n");
-    fprintf(file, "Start_time %.5f\n",time);
+    fprintf(file, "Start_time %.8f\n",time);
     fprintf(file, "Start_iter %d\n",iter);
     fprintf(file, "\n");
     fprintf(file, "#### Initial velocity in physical space from either ASCII or binary file (missing fields => K41 initial distribution |k|^{-5/3})\n");
