@@ -12,6 +12,7 @@
 #include "util.h"
 #include "FFTW_package.h"
 #include "tensor_algebra.hpp"
+#include "TransferFunction.h"
 
 using namespace std;
 
@@ -195,6 +196,7 @@ class HIT {
 		inline const REAL& getEk(ptrdiff_t K) const;
 
 	private:
+        TransferFunction G;
 		FFT_package fftw;
 		const ptrdiff_t Nx, Ny, Nz, Nx_2, Ny_2, Nz_2, Mx, My, Mz, Mx_2, Mz_2, last_rad, last_rad_max;
 		const int numprocs, myrank;

@@ -1,6 +1,7 @@
 #include "HIT_LES.h"
 #include <omp.h>
 
+
 int iter = 0;
 
 //=====================================================================================================================
@@ -52,9 +53,9 @@ void HIT::New_Fractional_Step_Method() {
 void HIT::Recalculate_Velocity_Gradients_Fourier_Coefficients() {
 	LOOP_FOURIER_k1k2k3{ //Velocity spatial derivatives in Fourier space
 		const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
-		const REAL k1_r  = FOURIER_FREQ(a, Mx)/Lx_factor;
-		const REAL k2_r  = FOURIER_FREQ(b, local_1_start, My)/Ly_factor;
-		const REAL k3_r  = k3/Lz_factor;
+		const REAL k1_r  = G(FOURIER_FREQ(a, Mx)/Lx_factor,delta/2);
+		const REAL k2_r  = G(FOURIER_FREQ(b, local_1_start, My)/Ly_factor, delta/2);
+		const REAL k3_r  = G(k3/Lz_factor,delta/2);
 		if (dealiased[ind]) {
 			gradu_k[0][ind][0] = -k1_r * uk_1[ind][1];  gradu_k[0][ind][1] = k1_r * uk_1[ind][0]; //dudx_k
 			gradu_k[1][ind][0] = -k2_r * uk_1[ind][1];  gradu_k[1][ind][1] = k2_r * uk_1[ind][0]; //dudy_k
@@ -83,9 +84,9 @@ void HIT::Recalculate_Velocity_Gradients_Fourier_Coefficients() {
 void HIT::Recalculate_Vorticity_Fourier_Coefficients() {
 	LOOP_FOURIER_k1k2k3 {
 		const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
-		const REAL k1_r  = FOURIER_FREQ(a, Mx)/Lx_factor;
-		const REAL k2_r  = FOURIER_FREQ(b, local_1_start, My)/Ly_factor;
-		const REAL k3_r  = k3/Lz_factor;
+		const REAL k1_r  = G(FOURIER_FREQ(a, Mx)/Lx_factor,delta);
+		const REAL k2_r  = G(FOURIER_FREQ(b, local_1_start, My)/Ly_factor, delta);
+		const REAL k3_r  = G(k3/Lz_factor,delta);
 		if (dealiased[ind]) {
 			//omega_x = dw/dy - dv/dz = i*k2*w - i*k3*v
 			vort_k[0][ind][0] = -k2_r*wk_1[ind][1] + k3_r*vk_1[ind][1];
@@ -277,9 +278,9 @@ void HIT::Recalculate_SGS_Tensor_Divergence_Fourier_Coefficients() {
 	//SGS tensor divergence components in Fourier space
 	LOOP_FOURIER_k1k2k3 {
 		const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
-		const REAL k1_r  = FOURIER_FREQ(a, Mx)/Lx_factor;
-		const REAL k2_r  = FOURIER_FREQ(b, local_1_start, My)/Ly_factor;
-		const REAL k3_r  = k3/Lz_factor;
+		const REAL k1_r  = G(FOURIER_FREQ(a, Mx)/Lx_factor,delta/2);
+		const REAL k2_r  = G(FOURIER_FREQ(b, local_1_start, My)/Ly_factor, delta/2);
+		const REAL k3_r  = G(k3/Lz_factor,delta/2);
 		if (dealiased[ind]) {
 			// divSGSx_k
 			divSGSx_k[ind][0] = - k1_r * SGS_11_k[ind][1] - k2_r * SGS_21_k[ind][1] - k3_r * SGS_31_k[ind][1];
@@ -465,9 +466,9 @@ void HIT::Recalculate_Divergence_Free_Projection() {
 	//full synchronization).
 	LOOP_FOURIER_NOWAIT {
 		const int ind = (b*Mx + a) * (Mz_2 + 1) + k3;
-		const REAL k1_r  = FOURIER_FREQ(a, Mx)/Lx_factor;
-		const REAL k2_r  = FOURIER_FREQ(b, local_1_start, My)/Ly_factor;
-		const REAL k3_r  = k3/Lz_factor;
+		const REAL k1_r  = G(FOURIER_FREQ(a, Mx)/Lx_factor,delta/2);
+		const REAL k2_r  = G(FOURIER_FREQ(b, local_1_start, My)/Ly_factor, delta/2);
+		const REAL k3_r  = G(k3/Lz_factor,delta/2);
 		if (dealiased[ind]) {
 			for (int ic=0; ic<=1; ic++){ //ic=0 => Real part, ic=1 => Imaginary part
 				const REAL aux = ((rad2_r[ind]>0) ? ((k1_r*uk_1[ind][ic]+k2_r*vk_1[ind][ic]+k3_r*wk_1[ind][ic])/rad2_r[ind]) : 0.0);
@@ -1043,6 +1044,8 @@ void HIT::Truncate_Input_File_Fourier_Coefficients (COMPLEX const * const uk_fil
 
 // Initialization of the clas HIT (called uniquely in the constructor)
 void HIT::HIT_init() {
+    //G = TransferFunction([](REAL k,REAL d)->REAL{return sin(k*d)/d;});
+    G = TransferFunction([](REAL k,REAL d)->REAL{return k;});
 	//===================================================
 	// 1. GENERAL MEMORY ALLOCATION
 	//===================================================
@@ -1113,7 +1116,9 @@ void HIT::HIT_init() {
 		const REAL k1  = FOURIER_FREQ(a, Mx);
 		const REAL k2  = FOURIER_FREQ(b, local_1_start, My);
 		rad2[ind]   = static_cast<REAL>(k1*k1+k2*k2+k3*k3);
-		rad2_r[ind] = static_cast<REAL>(k1*k1/(Lx_factor*Lx_factor)+k2*k2/(Ly_factor*Ly_factor)+k3*k3/(Lz_factor*Lz_factor));
+		rad2_r[ind] = static_cast<REAL>(G(k1/Lx_factor,delta/2)*G(k1/Lx_factor,delta/2) / (Lx_factor*Lx_factor)
+                                       +G(k2/Ly_factor,delta/2)*G(k2/Ly_factor,delta/2) / (Ly_factor*Ly_factor)
+                                       +G(k3/Lz_factor,delta/2)*G(k3/Lz_factor,delta/2))/ (Lz_factor*Lz_factor);
 	}
 	//num_dealiased_real: number of relevant terms (considering the length factors) per process
     num_dealiased_real = local_n0 * My * Mz;
